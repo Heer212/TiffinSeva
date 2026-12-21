@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Pressable, ScrollView, Switch, Text, View } from 'react-native';
+import { BannerSlot } from '../../components/BannerSlot';
 import { formatTime, TimeField } from '../../components/TimeField';
 import { Button, color, Field, s } from '../../components/ui';
 import { useAuth } from '../../lib/auth';
@@ -123,12 +124,14 @@ export default function Menu() {
   }
 
   return (
+    <View style={{ flex: 1, backgroundColor: color.bg }}>
+    {/* Banner stays at the top, away from buttons, to avoid accidental ad taps */}
+    <BannerSlot />
     <FlatList
-      style={{ backgroundColor: color.bg }}
+      style={{ flex: 1 }}
       contentContainerStyle={{ padding: 16, gap: 12 }}
       data={items}
       keyExtractor={(item) => item.id}
-      ListHeaderComponent={<Button title="Add dish" onPress={() => setForm(empty)} />}
       ListEmptyComponent={<Text style={[s.note, { textAlign: 'center', marginTop: 24 }]}>No dishes yet. Add your first dish.</Text>}
       renderItem={({ item }) => (
         <View style={{ backgroundColor: '#fff', borderRadius: 10, padding: 14, gap: 4 }}>
@@ -146,5 +149,9 @@ export default function Menu() {
         </View>
       )}
     />
+    <View style={{ padding: 16, borderTopWidth: 1, borderColor: color.line, backgroundColor: '#fff' }}>
+      <Button title="Add dish" onPress={() => setForm(empty)} />
+    </View>
+    </View>
   );
 }
