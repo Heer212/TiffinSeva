@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Pressable, ScrollView, Switch, Text, View } from 'react-native';
+import { formatTime, TimeField } from '../../components/TimeField';
 import { Button, color, Field, s } from '../../components/ui';
 import { useAuth } from '../../lib/auth';
 import { supabase } from '../../lib/supabase';
 
 const meals = ['breakfast', 'lunch', 'dinner'] as const;
-const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 type Item = {
   id: string; name: string; description: string | null; meal_type: (typeof meals)[number];
@@ -51,8 +51,7 @@ export default function Menu() {
     const price = Number(form.price);
     if (!form.name.trim()) return Alert.alert('Enter the dish name');
     if (!/^\d{1,6}(\.\d{1,2})?$/.test(form.price) || price <= 0) return Alert.alert('Enter a price above 0');
-    if (!TIME.test(form.order_cutoff) || !TIME.test(form.delivery_time))
-      return Alert.alert('Enter time as HH:MM', 'Use 24-hour time, for example 09:30 or 19:00.');
+    if (!form.order_cutoff || !form.delivery_time) return Alert.alert('Select both times');
     const values = {
       provider_id: providerId,
       name: form.name.trim(),
@@ -101,8 +100,8 @@ export default function Menu() {
           ))}
         </View>
         <Field placeholder="Price (₹)" value={form.price} onChangeText={(price) => set({ price })} keyboardType="decimal-pad" />
-        <Field placeholder="Order before (HH:MM)" value={form.order_cutoff} onChangeText={(order_cutoff) => set({ order_cutoff })} keyboardType="numbers-and-punctuation" maxLength={5} />
-        <Field placeholder="Delivery time (HH:MM)" value={form.delivery_time} onChangeText={(delivery_time) => set({ delivery_time })} keyboardType="numbers-and-punctuation" maxLength={5} />
+        <TimeField label="Order before" value={form.order_cutoff} onChange={(order_cutoff) => set({ order_cutoff })} />
+        <TimeField label="Delivery time" value={form.delivery_time} onChange={(delivery_time) => set({ delivery_time })} />
         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
           <Text style={{ color: color.text, fontSize: 16 }}>Available</Text>
           <Switch value={form.available} onValueChange={(available) => set({ available })} />
@@ -135,7 +134,7 @@ export default function Menu() {
         <View style={{ backgroundColor: '#fff', borderRadius: 10, padding: 14, gap: 4 }}>
           <Text style={{ fontSize: 18, fontWeight: '600', color: color.text }}>{item.name}  ₹{item.price}</Text>
           {!!item.description && <Text style={s.note}>{item.description}</Text>}
-          <Text style={s.note}>{item.meal_type}, order before {item.order_cutoff.slice(0, 5)}, delivery {item.delivery_time.slice(0, 5)}</Text>
+          <Text style={s.note}>{item.meal_type}, order before {formatTime(item.order_cutoff)}, delivery {formatTime(item.delivery_time)}</Text>
           {!item.available && <Text style={{ color: '#A33' }}>Not available</Text>}
           <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 8 }}>
             <Text style={s.link} onPress={() => setForm({
