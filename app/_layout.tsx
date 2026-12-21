@@ -20,9 +20,12 @@ function Root() {
 
   return (
     <Stack screenOptions={{ headerShown: false }}>
-      <Stack.Screen name="index" />
+      {/* Logged out: login is the first screen available, so logout lands there */}
       <Stack.Protected guard={!session}>
         <Stack.Screen name="(auth)" />
+      </Stack.Protected>
+      <Stack.Protected guard={!!session}>
+        <Stack.Screen name="index" />
       </Stack.Protected>
       <Stack.Protected guard={profile?.role === 'customer'}>
         <Stack.Screen name="customer" />

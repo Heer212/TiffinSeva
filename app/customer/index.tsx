@@ -1,7 +1,8 @@
+import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, BackHandler, FlatList, Pressable, SectionList, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, BackHandler, FlatList, Pressable, SectionList, Text, View } from 'react-native';
 import { formatTime } from '../../components/TimeField';
-import { Button, color, s } from '../../components/ui';
+import { Button, color, Field, s } from '../../components/ui';
 import { supabase } from '../../lib/supabase';
 
 type Provider = { id: string; business_name: string; area: string };
@@ -40,6 +41,31 @@ function ProviderMenu({ provider, back }: { provider: Provider; back: () => void
     () => supabase.from('menu_items').select('*').eq('provider_id', provider.id).eq('available', true).order('delivery_time').order('name'),
     provider.id);
 
+  const router = useRouter();
+  const [cart, setCart] = useState<Record<string, number>>({});
+  const [address, setAddress] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const change = (id: string, by: number) =>
+    setCart((c) => ({ ...c, [id]: Math.min(20, Math.max(0, (c[id] ?? 0) + by)) }));
+  const chosen = rows.filter((r) => cart[r.id] > 0);
+  const total = chosen.reduce((sum, r) => sum + r.price * cart[r.id], 0);
+
+  async function placeOrder() {
+    if (!address.trim()) return Alert.alert('Enter your delivery address');
+    setBusy(true);
+    const { error } = await supabase.rpc('place_order', {
+      p_provider: provider.id,
+      p_items: chosen.map((r) => ({ menu_item_id: r.id, qty: cart[r.id] })),
+      p_address: address.trim(),
+    });
+    setBusy(false);
+    if (error) return Alert.alert('Could not place order', error.message);
+    setCart({});
+    Alert.alert('Order placed');
+    router.navigate('/customer/orders');
+  }
+
   useEffect(() => {
     const sub = BackHandler.addEventListener('hardwareBackPress', () => { back(); return true; });
     return () => sub.remove();
@@ -59,6 +85,15 @@ function ProviderMenu({ provider, back }: { provider: Provider; back: () => void
       keyExtractor={(item) => item.id}
       refreshing={loading}
       onRefresh={load}
+      keyboardShouldPersistTaps="handled"
+      ListFooterComponent={chosen.length ? (
+        <View style={{ gap: 12, marginTop: 8 }}>
+          <Text style={s.title}>Total ₹{total.toFixed(2)}</Text>
+          <Field placeholder="Delivery address" value={address} onChangeText={setAddress} multiline />
+          <Button title="Place order" onPress={placeOrder} busy={busy} />
+          <Text style={s.note}>Pay by cash or UPI on delivery.</Text>
+        </View>
+      ) : undefined}
       ListHeaderComponent={
         <View>
           <Text style={[s.link, { textAlign: 'left' }]} onPress={back}>Back to tiffins</Text>
@@ -73,6 +108,15 @@ function ProviderMenu({ provider, back }: { provider: Provider; back: () => void
           <Text style={{ fontSize: 18, fontWeight: '600', color: color.text }}>{item.name}  ₹{item.price}</Text>
           {!!item.description && <Text style={s.note}>{item.description}</Text>}
           <Text style={s.note}>Order before {formatTime(item.order_cutoff)}, delivery {formatTime(item.delivery_time)}</Text>
+          <View style={{ flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: 8 }}>
+            {cart[item.id] > 0 ? (
+              <>
+                <Text style={[s.link, { fontSize: 24 }]} onPress={() => change(item.id, -1)} accessibilityLabel="Remove one">−</Text>
+                <Text style={{ fontSize: 18, color: color.text }}>{cart[item.id]}</Text>
+                <Text style={[s.link, { fontSize: 24 }]} onPress={() => change(item.id, 1)} accessibilityLabel="Add one">+</Text>
+              </>
+            ) : <Text style={s.link} onPress={() => change(item.id, 1)}>Add to cart</Text>}
+          </View>
         </View>
       )}
     />
