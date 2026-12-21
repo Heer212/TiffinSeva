@@ -1,7 +1,10 @@
 import { useState } from 'react';
 import { Alert, Linking, Text, View } from 'react-native';
+import { FilterChips } from '../../components/FilterChips';
 import { OrderList } from '../../components/OrderList';
+import { SearchBar } from '../../components/SearchBar';
 import { Button, s } from '../../components/ui';
+import { matches } from '../../lib/search';
 import { useShareLocation } from '../../lib/useShareLocation';
 import { supabase } from '../../lib/supabase';
 import { useOrders, type Order } from '../../lib/useOrders';
@@ -13,15 +16,25 @@ const next: Record<string, [string, string][]> = {
   out_for_delivery: [['delivered', 'Mark delivered']],
 };
 
+const statuses = [{ label: 'All', value: '' }, ...['placed', 'accepted', 'preparing', 'out_for_delivery', 'delivered', 'rejected', 'cancelled']
+  .map((value) => ({ value, label: value.replace(/_/g, ' ') }))];
+
 export default function ProviderOrders() {
   const data = useOrders();
   const [busyId, setBusyId] = useState('');
+  const [query, setQuery] = useState('');
+  const [status, setStatus] = useState('');
 
+  // Uses all orders, so a filter never stops location sharing.
   const share = useShareLocation(data.orders.filter((o) => o.status === 'out_for_delivery').map((o) => o.id));
 
-  async function update(id: string, status: string) {
+  const filtering = !!(query.trim() || status);
+  const shown = data.orders.filter((o) =>
+    (!status || o.status === status) && matches(query.trim(), o.customer_name, o.customer_phone));
+
+  async function update(id: string, newStatus: string) {
     setBusyId(id);
-    const { error } = await supabase.rpc('update_order_status', { p_order: id, p_status: status });
+    const { error } = await supabase.rpc('update_order_status', { p_order: id, p_status: newStatus });
     if (error) Alert.alert('Could not update order', error.message);
     await data.load();
     setBusyId('');
@@ -36,11 +49,20 @@ export default function ProviderOrders() {
           {!!share.error && <Text style={s.note}>Location not sent. {share.error}</Text>}
         </>
       )}
-      {next[o.status]?.map(([status, label]) => (
-        <Button key={status} title={label} busy={busyId === o.id} onPress={() => update(o.id, status)} />
+      {next[o.status]?.map(([value, label]) => (
+        <Button key={value} title={label} busy={busyId === o.id} onPress={() => update(o.id, value)} />
       ))}
     </View>
   );
 
-  return <OrderList {...data} empty="No orders yet." title={(o) => o.customer_name || 'Customer'} footer={actions} />;
+  const header = (
+    <View style={{ paddingHorizontal: 16, paddingTop: 12, gap: 8 }}>
+      <SearchBar value={query} onChange={setQuery} placeholder="Search customer name or phone" />
+      <FilterChips options={statuses} value={status} onChange={setStatus} />
+      {filtering && <Text style={s.link} onPress={() => { setQuery(''); setStatus(''); }}>Clear filters</Text>}
+    </View>
+  );
+
+  return <OrderList {...data} orders={shown} header={header} empty={filtering ? 'No results.' : 'No orders yet.'}
+    title={(o) => o.customer_name || 'Customer'} footer={actions} />;
 }

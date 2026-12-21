@@ -1,12 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { BannerSlot } from '../../components/BannerSlot';
+import { FilterChips } from '../../components/FilterChips';
+import { SearchBar } from '../../components/SearchBar';
 import { formatTime, TimeField } from '../../components/TimeField';
 import { Button, color, Field, s } from '../../components/ui';
 import { useAuth } from '../../lib/auth';
+import { matches } from '../../lib/search';
 import { supabase } from '../../lib/supabase';
 
 const meals = ['breakfast', 'lunch', 'dinner'] as const;
+const mealChips = [{ label: 'All meals', value: '' }, ...meals.map((m) => ({ label: m, value: m }))];
+const stockChips = [{ label: 'All', value: '' }, { label: 'Available', value: 'yes' }, { label: 'Not available', value: 'no' }];
 
 type Item = {
   id: string; name: string; description: string | null; meal_type: (typeof meals)[number];
@@ -24,6 +29,9 @@ export default function Menu() {
   const [error, setError] = useState('');
   const [form, setForm] = useState<Form | null>(null);
   const [busy, setBusy] = useState(false);
+  const [query, setQuery] = useState('');
+  const [meal, setMeal] = useState('');
+  const [stock, setStock] = useState('');
 
   const load = useCallback(async () => {
     if (!profile) return;
@@ -123,16 +131,27 @@ export default function Menu() {
     );
   }
 
+  const filtering = !!(query.trim() || meal || stock);
+  const shown = items.filter((i) =>
+    matches(query.trim(), i.name) && (!meal || i.meal_type === meal) && (!stock || i.available === (stock === 'yes')));
+
   return (
     <View style={{ flex: 1, backgroundColor: color.bg }}>
     {/* Banner stays at the top, away from buttons, to avoid accidental ad taps */}
     <BannerSlot />
+    <View style={{ paddingHorizontal: 16, paddingTop: 12, gap: 8 }}>
+      <SearchBar value={query} onChange={setQuery} placeholder="Search dish name" />
+      <FilterChips options={mealChips} value={meal} onChange={setMeal} />
+      <FilterChips options={stockChips} value={stock} onChange={setStock} />
+      {filtering && <Text style={s.link} onPress={() => { setQuery(''); setMeal(''); setStock(''); }}>Clear filters</Text>}
+    </View>
     <FlatList
       style={{ flex: 1 }}
       contentContainerStyle={{ padding: 16, gap: 12 }}
-      data={items}
+      keyboardShouldPersistTaps="handled"
+      data={shown}
       keyExtractor={(item) => item.id}
-      ListEmptyComponent={<Text style={[s.note, { textAlign: 'center', marginTop: 24 }]}>No dishes yet. Add your first dish.</Text>}
+      ListEmptyComponent={<Text style={[s.note, { textAlign: 'center', marginTop: 24 }]}>{filtering ? 'No results.' : 'No dishes yet. Add your first dish.'}</Text>}
       renderItem={({ item }) => (
         <View style={{ backgroundColor: '#fff', borderRadius: 10, padding: 14, gap: 4 }}>
           <Text style={{ fontSize: 18, fontWeight: '600', color: color.text }}>{item.name}  ₹{item.price}</Text>

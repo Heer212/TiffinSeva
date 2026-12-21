@@ -1,12 +1,23 @@
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, BackHandler, FlatList, Pressable, SectionList, Text, View } from 'react-native';
+import { FilterChips } from '../../components/FilterChips';
+import { SearchBar } from '../../components/SearchBar';
 import { formatTime } from '../../components/TimeField';
 import { Button, color, Field, s } from '../../components/ui';
+import { matches } from '../../lib/search';
 import { supabase } from '../../lib/supabase';
 
 type Provider = { id: string; business_name: string; area: string };
 type Item = { id: string; name: string; description: string | null; meal_type: string; price: number; order_cutoff: string; delivery_time: string };
+type Listed = Provider & { menu_items: { id: string; name: string; meal_type: string; price: number; available: boolean }[] };
+type Filters = { meal: string; maxPrice: string };
+
+const fits = (d: { meal_type: string; price: number }, { meal, maxPrice }: Filters) =>
+  (!meal || d.meal_type === meal) && (!maxPrice || d.price <= Number(maxPrice));
+
+const mealChips = [{ label: 'All meals', value: '' }, ...['breakfast', 'lunch', 'dinner'].map((m) => ({ label: m, value: m }))];
+const priceChips = [{ label: 'Any price', value: '' }, ...['60', '80', '100', '150'].map((p) => ({ label: `Up to ₹${p}`, value: p }))];
 
 const card = { backgroundColor: '#fff', borderRadius: 10, padding: 14, gap: 4 };
 const list = { padding: 16, gap: 12 };
@@ -36,7 +47,7 @@ function Failed({ error, retry }: { error: string; retry: () => void }) {
   );
 }
 
-function ProviderMenu({ provider, back }: { provider: Provider; back: () => void }) {
+function ProviderMenu({ provider, start, back }: { provider: Provider; start: Filters; back: () => void }) {
   const { rows, loading, error, load } = useLoad<Item>(
     () => supabase.from('menu_items').select('*').eq('provider_id', provider.id).eq('available', true).order('delivery_time').order('name'),
     provider.id);
@@ -45,6 +56,12 @@ function ProviderMenu({ provider, back }: { provider: Provider; back: () => void
   const [cart, setCart] = useState<Record<string, number>>({});
   const [address, setAddress] = useState('');
   const [busy, setBusy] = useState(false);
+  const [query, setQuery] = useState('');
+  const [meal, setMeal] = useState(start.meal);
+  const [maxPrice, setMaxPrice] = useState(start.maxPrice);
+  const filtering = !!(query.trim() || meal || maxPrice);
+  // Filters only hide dishes on screen. The cart and total still use every dish.
+  const shown = rows.filter((r) => fits(r, { meal, maxPrice }) && matches(query.trim(), r.name));
 
   const change = (id: string, by: number) =>
     setCart((c) => ({ ...c, [id]: Math.min(20, Math.max(0, (c[id] ?? 0) + by)) }));
@@ -74,7 +91,7 @@ function ProviderMenu({ provider, back }: { provider: Provider; back: () => void
   if (error) return <Failed error={error} retry={load} />;
 
   const sections = ['breakfast', 'lunch', 'dinner']
-    .map((meal) => ({ title: meal[0].toUpperCase() + meal.slice(1), data: rows.filter((r) => r.meal_type === meal) }))
+    .map((meal) => ({ title: meal[0].toUpperCase() + meal.slice(1), data: shown.filter((r) => r.meal_type === meal) }))
     .filter((section) => section.data.length);
 
   return (
@@ -95,13 +112,17 @@ function ProviderMenu({ provider, back }: { provider: Provider; back: () => void
         </View>
       ) : undefined}
       ListHeaderComponent={
-        <View>
+        <View style={{ gap: 8 }}>
           <Text style={[s.link, { textAlign: 'left' }]} onPress={back}>Back to tiffins</Text>
           <Text style={s.title}>{provider.business_name}</Text>
           <Text style={s.note}>{provider.area}</Text>
+          <SearchBar value={query} onChange={setQuery} placeholder="Search dish" />
+          <FilterChips options={mealChips} value={meal} onChange={setMeal} />
+          <FilterChips options={priceChips} value={maxPrice} onChange={setMaxPrice} />
+          {filtering && <Text style={s.link} onPress={() => { setQuery(''); setMeal(''); setMaxPrice(''); }}>Clear filters</Text>}
         </View>
       }
-      ListEmptyComponent={loading ? <ActivityIndicator size="large" /> : <Text style={s.note}>No dishes available right now.</Text>}
+      ListEmptyComponent={loading ? <ActivityIndicator size="large" /> : <Text style={s.note}>{filtering ? 'No results.' : 'No dishes available right now.'}</Text>}
       renderSectionHeader={({ section }) => <Text style={{ fontSize: 20, fontWeight: '700', color: color.brand }}>{section.title}</Text>}
       renderItem={({ item }) => (
         <View style={card}>
@@ -125,29 +146,51 @@ function ProviderMenu({ provider, back }: { provider: Provider; back: () => void
 
 export default function Tiffins() {
   const [selected, setSelected] = useState<Provider | null>(null);
-  const { rows, loading, error, load } = useLoad<Provider>(
-    () => supabase.from('providers').select('id,business_name,area').eq('is_approved', true).eq('is_open', true).order('business_name'),
+  const [query, setQuery] = useState('');
+  const [meal, setMeal] = useState('');
+  const [maxPrice, setMaxPrice] = useState('');
+  const { rows, loading, error, load } = useLoad<Listed>(
+    () => supabase.from('providers').select('id,business_name,area,menu_items(id,name,meal_type,price,available)')
+      .eq('is_approved', true).eq('is_open', true).order('business_name'),
     'providers');
   const back = useCallback(() => setSelected(null), []);
 
-  if (selected) return <ProviderMenu key={selected.id} provider={selected} back={back} />;
+  if (selected) return <ProviderMenu key={selected.id} provider={selected} start={{ meal, maxPrice }} back={back} />;
   if (error) return <Failed error={error} retry={load} />;
 
+  const words = query.trim();
+  const filtering = !!(words || meal || maxPrice);
+  // While searching or filtering, list matching dishes. Otherwise list tiffin services.
+  const dishes = rows.flatMap((p) => p.menu_items
+    .filter((d) => d.available && fits(d, { meal, maxPrice }) && matches(words, d.name, p.business_name, p.area))
+    .map((d) => ({ key: d.id, provider: p, dish: d })));
+  const shown: { key: string; provider: Listed; dish: Listed["menu_items"][number] | null }[] = filtering ? dishes : rows.map((p) => ({ key: p.id, provider: p, dish: null }));
+
   return (
-    <FlatList
-      style={{ backgroundColor: color.bg }}
-      contentContainerStyle={list}
-      data={rows}
-      keyExtractor={(p) => p.id}
-      refreshing={loading}
-      onRefresh={load}
-      ListEmptyComponent={loading ? <ActivityIndicator size="large" /> : <Text style={s.note}>No tiffin services yet. Pull down to refresh.</Text>}
-      renderItem={({ item }) => (
-        <Pressable style={card} onPress={() => setSelected(item)} accessibilityRole="button">
-          <Text style={{ fontSize: 18, fontWeight: '600', color: color.text }}>{item.business_name}</Text>
-          <Text style={s.note}>{item.area}</Text>
-        </Pressable>
-      )}
-    />
+    <View style={{ flex: 1, backgroundColor: color.bg }}>
+      <View style={{ paddingHorizontal: 16, paddingTop: 12, gap: 8 }}>
+        <SearchBar value={query} onChange={setQuery} placeholder="Search tiffin, area or dish" />
+        <FilterChips options={mealChips} value={meal} onChange={setMeal} />
+        <FilterChips options={priceChips} value={maxPrice} onChange={setMaxPrice} />
+        {filtering && <Text style={s.link} onPress={() => { setQuery(''); setMeal(''); setMaxPrice(''); }}>Clear filters</Text>}
+      </View>
+      <FlatList
+        style={{ flex: 1 }}
+        contentContainerStyle={list}
+        keyboardShouldPersistTaps="handled"
+        data={shown}
+        keyExtractor={(row) => row.key}
+        refreshing={loading}
+        onRefresh={load}
+        ListEmptyComponent={loading ? <ActivityIndicator size="large" />
+          : <Text style={s.note}>{filtering ? 'No results.' : 'No tiffin services yet. Pull down to refresh.'}</Text>}
+        renderItem={({ item: { provider, dish } }) => (
+          <Pressable style={card} onPress={() => setSelected(provider)} accessibilityRole="button">
+            <Text style={{ fontSize: 18, fontWeight: '600', color: color.text }}>{dish ? `${dish.name}  ₹${dish.price}` : provider.business_name}</Text>
+            <Text style={s.note}>{dish ? `${dish.meal_type}, from ${provider.business_name}, ${provider.area}` : provider.area}</Text>
+          </Pressable>
+        )}
+      />
+    </View>
   );
 }
