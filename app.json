@@ -27,6 +27,9 @@
       "expo-status-bar",
       "expo-font"
     ],
-    "scheme": "tiffin"
+    "scheme": "tiffin",
+    "android": {
+      "package": "com.heer.nadiadtiffin"
+    }
   }
 }

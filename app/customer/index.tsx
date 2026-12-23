@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, BackHandler, FlatList, Pressable, SectionList, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, BackHandler, FlatList, Image, Pressable, SectionList, Text, View } from 'react-native';
+import { DishImage } from '../../components/DishImage';
 import { FilterChips } from '../../components/FilterChips';
 import { SearchBar } from '../../components/SearchBar';
 import { formatTime } from '../../components/TimeField';
@@ -9,8 +10,8 @@ import { matches } from '../../lib/search';
 import { supabase } from '../../lib/supabase';
 
 type Provider = { id: string; business_name: string; area: string };
-type Item = { id: string; name: string; description: string | null; meal_type: string; price: number; order_cutoff: string; delivery_time: string };
-type Listed = Provider & { menu_items: { id: string; name: string; meal_type: string; price: number; available: boolean }[] };
+type Item = { id: string; name: string; description: string | null; meal_type: string; price: number; order_cutoff: string; delivery_time: string; image_url: string | null };
+type Listed = Provider & { menu_items: { id: string; name: string; meal_type: string; price: number; available: boolean; image_url: string | null }[] };
 type Filters = { meal: string; maxPrice: string };
 
 const fits = (d: { meal_type: string; price: number }, { meal, maxPrice }: Filters) =>
@@ -126,6 +127,7 @@ function ProviderMenu({ provider, start, back }: { provider: Provider; start: Fi
       renderSectionHeader={({ section }) => <Text style={{ fontSize: 20, fontWeight: '700', color: color.brand }}>{section.title}</Text>}
       renderItem={({ item }) => (
         <View style={card}>
+          {!!item.image_url && <Image source={{ uri: item.image_url }} style={{ width: '100%', height: 170, borderRadius: 8 }} />}
           <Text style={{ fontSize: 18, fontWeight: '600', color: color.text }}>{item.name}  ₹{item.price}</Text>
           {!!item.description && <Text style={s.note}>{item.description}</Text>}
           <Text style={s.note}>Order before {formatTime(item.order_cutoff)}, delivery {formatTime(item.delivery_time)}</Text>
@@ -150,7 +152,7 @@ export default function Tiffins() {
   const [meal, setMeal] = useState('');
   const [maxPrice, setMaxPrice] = useState('');
   const { rows, loading, error, load } = useLoad<Listed>(
-    () => supabase.from('providers').select('id,business_name,area,menu_items(id,name,meal_type,price,available)')
+    () => supabase.from('providers').select('id,business_name,area,menu_items(id,name,meal_type,price,available,image_url)')
       .eq('is_approved', true).eq('is_open', true).order('business_name'),
     'providers');
   const back = useCallback(() => setSelected(null), []);
@@ -186,6 +188,7 @@ export default function Tiffins() {
           : <Text style={s.note}>{filtering ? 'No results.' : 'No tiffin services yet. Pull down to refresh.'}</Text>}
         renderItem={({ item: { provider, dish } }) => (
           <Pressable style={card} onPress={() => setSelected(provider)} accessibilityRole="button">
+            {dish && <DishImage url={dish.image_url} />}
             <Text style={{ fontSize: 18, fontWeight: '600', color: color.text }}>{dish ? `${dish.name}  ₹${dish.price}` : provider.business_name}</Text>
             <Text style={s.note}>{dish ? `${dish.meal_type}, from ${provider.business_name}, ${provider.area}` : provider.area}</Text>
           </Pressable>

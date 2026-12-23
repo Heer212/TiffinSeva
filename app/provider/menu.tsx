@@ -1,6 +1,8 @@
+import * as ImagePicker from 'expo-image-picker';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, FlatList, Pressable, ScrollView, Switch, Text, View } from 'react-native';
 import { BannerSlot } from '../../components/BannerSlot';
+import { DishImage } from '../../components/DishImage';
 import { FilterChips } from '../../components/FilterChips';
 import { SearchBar } from '../../components/SearchBar';
 import { formatTime, TimeField } from '../../components/TimeField';
@@ -16,10 +18,11 @@ const stockChips = [{ label: 'All', value: '' }, { label: 'Available', value: 'y
 type Item = {
   id: string; name: string; description: string | null; meal_type: (typeof meals)[number];
   price: number; order_cutoff: string; delivery_time: string; available: boolean;
+  image_url: string | null;
 };
 type Form = Omit<Item, 'id' | 'price' | 'description'> & { id?: string; price: string; description: string };
 
-const empty: Form = { name: '', description: '', meal_type: 'lunch', price: '', order_cutoff: '', delivery_time: '', available: true };
+const empty: Form = { name: '', description: '', meal_type: 'lunch', price: '', order_cutoff: '', delivery_time: '', available: true, image_url: null };
 
 export default function Menu() {
   const { profile } = useAuth();
@@ -55,6 +58,24 @@ export default function Menu() {
 
   const set = (change: Partial<Form>) => setForm((f) => (f ? { ...f, ...change } : f));
 
+  async function pickPhoto() {
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'], allowsEditing: true, aspect: [1, 1], quality: 0.4,
+    });
+    // A picked photo is a local file until Save uploads it
+    if (!result.canceled) set({ image_url: result.assets[0].uri });
+  }
+
+  async function upload(uri: string) {
+    if (uri.startsWith('http')) return uri;
+    const body = await (await fetch(uri)).arrayBuffer();
+    const path = `${profile!.id}/${Date.now()}.jpg`;
+    const bucket = supabase.storage.from('dish-images');
+    const { error } = await bucket.upload(path, body, { contentType: 'image/jpeg' });
+    if (error) throw error;
+    return bucket.getPublicUrl(path).data.publicUrl;
+  }
+
   async function save() {
     if (!form) return;
     const price = Number(form.price);
@@ -72,9 +93,16 @@ export default function Menu() {
       available: form.available,
     };
     setBusy(true);
+    let image_url = form.image_url;
+    try {
+      if (image_url) image_url = await upload(image_url);
+    } catch (e) {
+      setBusy(false);
+      return Alert.alert('Could not upload photo', (e as Error).message);
+    }
     const { error } = form.id
-      ? await supabase.from('menu_items').update(values).eq('id', form.id)
-      : await supabase.from('menu_items').insert(values);
+      ? await supabase.from('menu_items').update({ ...values, image_url }).eq('id', form.id)
+      : await supabase.from('menu_items').insert({ ...values, image_url });
     setBusy(false);
     if (error) return Alert.alert('Could not save', error.message);
     setForm(null);
@@ -98,6 +126,10 @@ export default function Menu() {
     return (
       <ScrollView contentContainerStyle={[s.screen, { flex: 0, flexGrow: 1 }]} keyboardShouldPersistTaps="handled">
         <Text style={s.title}>{form.id ? 'Edit dish' : 'Add dish'}</Text>
+        <Pressable style={{ alignItems: 'center' }} onPress={pickPhoto} disabled={busy} accessibilityRole="button">
+          <DishImage url={form.image_url} size={140} />
+          <Text style={s.link}>{form.image_url ? 'Change photo' : 'Add photo'}</Text>
+        </Pressable>
         <Field placeholder="Name" value={form.name} onChangeText={(name) => set({ name })} />
         <Field placeholder="Description (optional)" value={form.description} onChangeText={(description) => set({ description })} multiline />
         <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -154,6 +186,7 @@ export default function Menu() {
       ListEmptyComponent={<Text style={[s.note, { textAlign: 'center', marginTop: 24 }]}>{filtering ? 'No results.' : 'No dishes yet. Add your first dish.'}</Text>}
       renderItem={({ item }) => (
         <View style={{ backgroundColor: '#fff', borderRadius: 10, padding: 14, gap: 4 }}>
+          <DishImage url={item.image_url} />
           <Text style={{ fontSize: 18, fontWeight: '600', color: color.text }}>{item.name}  ₹{item.price}</Text>
           {!!item.description && <Text style={s.note}>{item.description}</Text>}
           <Text style={s.note}>{item.meal_type}, order before {formatTime(item.order_cutoff)}, delivery {formatTime(item.delivery_time)}</Text>
