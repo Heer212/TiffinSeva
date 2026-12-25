@@ -51,6 +51,7 @@ export default function ProviderLayout() {
     return <RoleTabs tabs={[
       { name: 'index', title: 'Orders', icon: 'receipt' },
       { name: 'menu', title: 'Menu', icon: 'restaurant' },
+      { name: 'plans', title: 'Plans', icon: 'calendar' },
       { name: 'profile', title: 'Profile', icon: 'person' },
     ]} />;
   }

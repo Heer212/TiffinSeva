@@ -2,6 +2,7 @@ import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, BackHandler, FlatList, Image, Pressable, SectionList, Text, View } from 'react-native';
 import { DishImage } from '../../components/DishImage';
+import { ProviderPlans } from '../../components/ProviderPlans';
 import { FilterChips } from '../../components/FilterChips';
 import { SearchBar } from '../../components/SearchBar';
 import { formatTime } from '../../components/TimeField';
@@ -117,6 +118,7 @@ function ProviderMenu({ provider, start, back }: { provider: Provider; start: Fi
           <Text style={[s.link, { textAlign: 'left' }]} onPress={back}>Back to tiffins</Text>
           <Text style={s.title}>{provider.business_name}</Text>
           <Text style={s.note}>{provider.area}</Text>
+          <ProviderPlans providerId={provider.id} />
           <SearchBar value={query} onChange={setQuery} placeholder="Search dish" />
           <FilterChips options={mealChips} value={meal} onChange={setMeal} />
           <FilterChips options={priceChips} value={maxPrice} onChange={setMaxPrice} />
